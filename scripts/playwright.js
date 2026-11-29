@@ -1,4 +1,4 @@
-import { BASE_URL_TUMBLR } from "../constants.js";
+import { BASE_URL_TUMBLR, TUMBLR_DATE_CLASS_NAME } from "../constants.js";
 import { chromium } from "playwright";
 import * as cheerio from 'cheerio';
 import { PAGE_KEYPRESS_TIMEOUT } from "../constants.js";
@@ -26,7 +26,7 @@ function sortPostData(postData) {
     return postData.sort((a, b) => {
         let aDates = a["dates"]
         let bDates = b["dates"]
-        let maxFromA = aDates.sort(compareDates)[0]
+        let maxFromA = aDates.sort(compareDates)[0] 
         let maxFromB = bDates.sort(compareDates)[0]
         if (maxFromA && maxFromB) return compareDates(maxFromA, maxFromB)
         if (maxFromA) return -1
@@ -45,7 +45,7 @@ async function createPage(url) {
     const browser = await chromium.launch({ headless: true });
     const context = await browser.newContext({
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-        viewport: { width: randomIntFromInterval(1366, 1920), height: randomIntFromInterval(768, 1080)}
+        viewport: { width: randomIntFromInterval(1700, 1920), height: randomIntFromInterval(800, 1080)}
     })
     var page = await context.newPage();
     page.on('close', data => {
@@ -85,90 +85,188 @@ async function createPage(url) {
  * @param {Array<Number>[3]} heightInfo 
  * @returns {Array<Object>, Playwright page, Array<Number>[3]} {postData, page, heightInfo} 
  */
-async function webScrapePlaywright(url, scrollMax=4, prevData, page, heightInfo) {
-    if (!page || heightInfo[2] >= 3) {
-        page = await createPage(url)
-        heightInfo = [0,0,0]
+async function webScrapePlaywright(url, scrollMax = 4, prevData, page, heightInfo) {
+    if (!page || (heightInfo && heightInfo[2] >= 3)) {
+        page = await createPage(url);
+        heightInfo = [0, 0, 0];
     }
-    var html
+    var html;
     try {
-        html = await page.content()
+        html = await page.content();
     } catch (err) {
-        page = await createPage(url)
-        html = await page.content()   
+        page = await createPage(url);
+        html = await page.content();
     }
-    var postData = removeWordCount(prevData)
-    if (!prevData) postData = processTumblrPage(html)
-    var scrollcount = 0;
-    // [initalHeight, # of init>=newHeight, # of reloads]
+
+    var postData = removeWordCount(prevData);
+    if (!prevData || prevData.length === 0) {
+        postData = processTumblrPage(html);
+    }
     if (!heightInfo) heightInfo = [0, 0, 0];
-    while(scrollcount < scrollMax) {
-        await scrollABit(page)
-        await scrollABit(page)
-        heightInfo = await reloadAtBottom(page, heightInfo)
-        await scrollABit(page)
-        heightInfo = await reloadAtBottom(page, heightInfo)
-        await scrollABit(page)
-        heightInfo = await reloadAtBottom(page, heightInfo)
-        await scrollABit(page)
-        heightInfo = await reloadAtBottom(page, heightInfo)
-        html = await page.content()
-        var data = processTumblrPage(html)
-        postData = [...postData, ...data]
-        scrollcount++
-        console.log(`Scrolling on ${url} scollcount:${scrollcount}`)
+
+    const seenPostKeys = new Set();
+
+    function getPostKey(post) {
+        const link = post.links && post.links[0];
+
+        if (link) {
+            return "url:" + link.split(/[?#]/)[0].replace(/\/+$/, "");
+        }
+
+        return "fallback:" + [
+            post.title || "",
+            post.postInfo?.[0] || "",
+            post.bodys?.[0] || ""
+        ].join("|");
     }
-    console.log("postData length before consolidating:" + postData.length)
-    postData = consolidateOrRemove(postData)
-    console.log("postData length after consolidating:" + postData.length)
-    return {postData, page, heightInfo}
+
+    // Remove duplicates from previously collected data too.
+    const uniquePostData = [];
+
+    for (const post of postData || []) {
+        const key = getPostKey(post);
+
+        if (!seenPostKeys.has(key)) {
+            seenPostKeys.add(key);
+            uniquePostData.push(post);
+        }
+    }
+
+    postData = uniquePostData;
+
+    // Add only posts that have not already been collected.
+    function appendUniquePosts(posts) {
+        let addedPosts = 0;
+
+        for (const post of posts) {
+            const key = getPostKey(post);
+
+            if (!seenPostKeys.has(key)) {
+                seenPostKeys.add(key);
+                postData.push(post);
+                addedPosts++;
+            }
+        }
+
+        return addedPosts;
+    }
+
+    var stagnantScrolls = 0;
+    var scrollcount = 0;
+
+    // Increased safety limit. Default scrollMax=4 allows 200 attempts.
+    const maxScrollSteps = Math.max(800, scrollMax * 40);
+
+    while (scrollcount < maxScrollSteps) {
+        var waitedMS = await scrollABit(page);
+
+        // Allow Tumblr time to fetch and render another batch.
+        await page.waitForTimeout(PAGE_KEYPRESS_TIMEOUT * 2);
+
+        html = await page.content();
+
+        const newPosts = processTumblrPage(html);
+        const addedPosts = appendUniquePosts(newPosts);
+
+        const state = await getTumblrScrollState(page);
+
+        if (addedPosts > 0) {
+            stagnantScrolls = 0;
+        } else {
+            stagnantScrolls++;
+        }
+
+        heightInfo[0] = state.height;
+        heightInfo[1] = stagnantScrolls;
+
+        scrollcount++;
+
+        console.log(
+            `Scrolled & Waited ${waitedMS}ms | step:${scrollcount}/${maxScrollSteps}` +
+            ` | visible articles:${state.postCount}` +
+            ` | new posts:${addedPosts}` +
+            ` | total unique posts:${seenPostKeys.size}` +
+            ` | stagnant:${stagnantScrolls}` +
+            ` | at bottom:${state.atBottom}` +
+            ` | ${url}`
+        );
+
+        // Stop only after repeated empty captures at the actual bottom.
+        if (state.atBottom && stagnantScrolls >= 10) {
+            console.log("Reached bottom with no new posts. Stopping.");
+            break;
+        }
+    }
+
+    // Final capture after scrolling.
+    await page.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+
+    await page.waitForTimeout(PAGE_KEYPRESS_TIMEOUT * 3);
+
+    html = await page.content();
+
+    const finalPosts = processTumblrPage(html);
+    const finalAdded = appendUniquePosts(finalPosts);
+
+    console.log(`Scrolled on ${url}\nUnique post count before consolidating: ${postData.length}`);
+
+    postData = consolidateOrRemove(postData);
+
+    console.log("Post count after consolidating:", postData.length);
+
+    return { postData, page, heightInfo };
 }
 
 /**
- * Given a Playwright page and an array of height info it will reload the page or update the current height (heightInfo[0])
- * Will increment heightInfo[1] if current hieght and past height are the same
- * Will increment heightInfo[2] if heightInfo[1] >= 2, reloads the page and sets heightInfo[0] to 0
- * Console logs the inital, after and set heights also logs if the page reloads.
- *  
- * @param {Playwright page} page 
- * @param {Array<Numbers>[3]} heightInfo 
- * @returns Array<Numbers>[3] updated heightInfo.
+ * Gets height, rendered posts count and atBottom boolean for a tumblr page.
+ * 
+ * @param {*} page playwright page data. 
+ * @returns {height, postCount, atBottom} 
+ *  height is the height in pixels of the page
+ *  postCount is the # of rendered Posts
+ *  atBottom is true if the page is at the bottom
  */
-async function reloadAtBottom(page, heightInfo) {
-    let newWinH = await page.evaluate(() => document.getElementById("root").offsetHeight);
-    await page.waitForTimeout(PAGE_KEYPRESS_TIMEOUT)
-    console.log(`init  scroll height: ${heightInfo[0]}`)
-    console.log(`after scroll height: ${newWinH}`)
-    if (heightInfo[0] >= newWinH) {
-        heightInfo[1] += 1
-        await page.waitForTimeout(PAGE_KEYPRESS_TIMEOUT)
-    } 
-    if (heightInfo[1] >= 2) {
-        console.log(`reload page`)
-        await page.reload()
-        await page.waitForTimeout(PAGE_KEYPRESS_TIMEOUT)
-        heightInfo[1] = 0
-        heightInfo[2] += 1
-        newWinH = 0
-    }
-    heightInfo[0] = newWinH
-    console.log(`set initHeight:      ${heightInfo[0]}`)
-    console.log(`____________________________________________________`)
-    return heightInfo
+async function getTumblrScrollState(page) {
+    return page.evaluate(() => {
+        const root = document.getElementById("root");
+
+        const height = Math.max(
+            document.documentElement.scrollHeight,
+            document.body ? document.body.scrollHeight : 0,
+            root ? root.scrollHeight : 0
+        );
+
+        return {
+            height,
+            postCount: document.querySelectorAll("article.FtjPK").length,
+            atBottom: window.scrollY + window.innerHeight >= height - 4
+        };
+    });
 }
 
 /**
  * Given a Playwright page scrolls by using the "End" keyboard press
  * 
  * @param {Playwright page} page 
+ * @returns {Int} waitMS, total waited time in milliseconds
  */
 async function scrollABit(page) {
-    if (process.env.NODE_ENV && process.env.NODE_ENV === "production") {
-        await page.keyboard.press('End')
-    } else {
-        await page.keyboard.press('End')
-        await page.waitForTimeout(PAGE_KEYPRESS_TIMEOUT)
-    }
+    await page.evaluate(() => {
+        const step = Math.floor((Math.random() * 200) + window.innerHeight * 0.65);
+
+        window.scrollBy({
+            top: step,
+            left: 0,
+            behavior: "instant"
+        });
+        return step
+    });
+    var randomPercent = (randomIntFromInterval(0, 10) / 10) + randomIntFromInterval(1, 3)
+    var waitMS = PAGE_KEYPRESS_TIMEOUT * randomPercent
+    await page.waitForTimeout(waitMS);
+    return waitMS
 }
 
 /**
@@ -258,9 +356,9 @@ function processTumblrPage(html) {
     const allPostsOnPage = $('article.FtjPK'); // article.FtjPK r0etU
     // Check p.F2bKK to check if a post is pinned. If it is ignore it.
     const pinned = allPostsOnPage.find(".F2bKK").length
-    allPostsOnPage.each((_i, el) => {
+    allPostsOnPage.each((_i, articleEl) => {
         if (_i >= pinned) { 
-            const post = $(el).find(".Qb2zX") // all users + posts
+            const post = $(articleEl).find(".Qb2zX") // all users + posts
             // const tags = $(el).find("div.mwjNz") // tags
             post.each((__i, el) => {
                 var author = "";
@@ -270,7 +368,7 @@ function processTumblrPage(html) {
                 const postDates = []
                 const jsDates = []
                 const postLinks = []
-                const dates = $(el).find('.l4Qpd')
+                const dates = $(el).find('.f1x2m')
                 const usersInPost = $(el).find(".BSUG4")  
                 const posts = $(el).find(".GzjsW")
                 const links = $(el).find(".gg65T")    
@@ -283,6 +381,8 @@ function processTumblrPage(html) {
                         users.push(userString)
                     } 
                 })
+                if (author === "" && users.length > 0) author = users.shift()
+                // use .IxFyd for asked: <text> or answered: <text>
                 posts.each((___i, postEl) => { // post content
                     if (___i === 0) { // includes title and subtitles 
                         $(postEl).find(".k31gt").each((___i, titleEl) => {
@@ -292,23 +392,46 @@ function processTumblrPage(html) {
                         postBody.push($(postEl).text())
                     }
                 })
-                dates.each((___i, datesEl) => { // posted Dates
-                    var dateInfo = $(datesEl).attr('aria-label')
-                    let removedOrdinals = dateInfo.replace(/(\d+)(?:st|nd|rd|th)\b/, "$1")
-                    var date = new Date(Date.parse(removedOrdinals))
-                    if (isNaN(date)) {
-                        var [date, dateInfo] = weekdayToDate(removedOrdinals)
+                dates.each((___i, datesEl) => {
+                    var dateElement = $(datesEl);
+                    if (author.includes("asked:")) {
+                        var articleDates = $(articleEl).find('.f1x2m')
+                        articleDates.length > 0 ? dateElement = $(articleDates[0]) : "DO NOTHING"
                     }
+
+                    // Tumblr may put the date in different attributes depending on
+                    // the post layout or type.
+                    var dateInfo =
+                        dateElement.attr("datetime") ||
+                        dateElement.attr("aria-label") ||
+                        dateElement.attr("title") ||
+                        dateElement.text().trim();
+
+                    if (!dateInfo) return;
+
+                    let removedOrdinals = dateInfo.replace(
+                        /(\d+)(?:st|nd|rd|th)\b/,
+                        "$1"
+                    );
+
+                    var date = new Date(Date.parse(removedOrdinals));
+
+                    if (isNaN(date.getTime())) {
+                        [date, dateInfo] = weekdayToDate(removedOrdinals);
+                    }
+
                     if (!dateInfo.match(/\b\d{4}\b/)) {
-                        var [date, dateInfo] = checkYearOrAddYear(date, removedOrdinals)
+                        [date, dateInfo] = checkYearOrAddYear(date, removedOrdinals);
                     }
-                    postDates.push(dateInfo)
-                    jsDates.push(date)
-                })
+
+                    if (date && !isNaN(new Date(date).getTime())) {
+                        postDates.push(dateInfo);
+                        jsDates.push(date);
+                    }
+                });
                 links.each((___i, linksEl) => { // links for each post
                     postLinks.push(BASE_URL_TUMBLR + $(linksEl).attr('href'))
                 })
-                if (author === "" && users.length > 0) author = users.shift()
                 if (postLinks && postLinks.length > 0) id = postLinks[0].replace(/\D/g, "")
                 allPosts.push({id:id, title:titleInfo[0], wordcount:{}, subtitle: titleInfo[1], author:author, 
                                 postInfo:postDates, dates:jsDates, links:postLinks, users:users, bodys:postBody})
@@ -318,4 +441,3 @@ function processTumblrPage(html) {
     return allPosts
 }
 export default webScrapePlaywright
-
