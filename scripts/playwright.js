@@ -154,14 +154,31 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page, heightInf
     var stagnantScrolls = 0;
     var scrollcount = 0;
 
-    // Increased safety limit. Default scrollMax=4 allows 200 attempts.
+    // Tracking metrics
+    var totalWaitMS = 0;
+    var waitSinceLastNewPostMS = 0;
+    var totalNewPostsAdded = 0;
+    var maxScreenHeight = 0;
+
+    const initialState = await getTumblrScrollState(page);
+    maxScreenHeight = initialState.height;
+
+    // Default scrollMax=4 allows up to 800 attempts.
     const maxScrollSteps = Math.max(800, scrollMax * 40);
 
     while (scrollcount < maxScrollSteps) {
+        // Time spent in the randomized scroll function.
         var waitedMS = await scrollABit(page);
 
-        // Allow Tumblr time to fetch and render another batch.
-        await page.waitForTimeout(PAGE_KEYPRESS_TIMEOUT * 2);
+        // Time spent allowing Tumblr to fetch and render.
+        const renderWaitMS = PAGE_KEYPRESS_TIMEOUT * 2;
+        await page.waitForTimeout(renderWaitMS);
+
+        // Accumulate all explicit waits.
+        const stepWaitMS = waitedMS + renderWaitMS;
+
+        totalWaitMS += stepWaitMS;
+        waitSinceLastNewPostMS += stepWaitMS;
 
         html = await page.content();
 
@@ -171,6 +188,18 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page, heightInf
         const state = await getTumblrScrollState(page);
 
         if (addedPosts > 0) {
+            totalNewPostsAdded += addedPosts;
+
+            console.log(
+                `NEW POSTS FOUND: ${addedPosts}` +
+                ` | Wait since previous discovery: ${(
+                    waitSinceLastNewPostMS / 1000
+                ).toFixed(2)} seconds` +
+                ` | Total new posts: ${totalNewPostsAdded}`
+            );
+
+            // Reset the timer for the next discovery.
+            waitSinceLastNewPostMS = 0;
             stagnantScrolls = 0;
         } else {
             stagnantScrolls++;
@@ -179,44 +208,77 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page, heightInf
         heightInfo[0] = state.height;
         heightInfo[1] = stagnantScrolls;
 
+        // Track maximum page height reached.
+        maxScreenHeight = Math.max(maxScreenHeight, state.height);
+
         scrollcount++;
 
         console.log(
-            `Scrolled & Waited ${waitedMS}ms | step:${scrollcount}/${maxScrollSteps}` +
-            ` | visible articles:${state.postCount}` +
-            ` | new posts:${addedPosts}` +
-            ` | total unique posts:${seenPostKeys.size}` +
-            ` | stagnant:${stagnantScrolls}` +
-            ` | at bottom:${state.atBottom}` +
+            `Scrolled & Waited ${stepWaitMS}ms` +
+            ` | Step:${scrollcount}/${maxScrollSteps}` +
+            ` | Visible articles:${state.postCount}` +
+            ` | New posts:${addedPosts}` +
+            ` | Total unique posts:${seenPostKeys.size}` +
+            ` | Total wait:${(totalWaitMS / 1000).toFixed(2)}s` +
+            ` | Screen height:${state.height}px` +
+            ` | Max height:${maxScreenHeight}px` +
+            ` | Stagnant:${stagnantScrolls}` +
+            ` | At bottom:${state.atBottom}` +
             ` | ${url}`
         );
 
-        // Stop only after repeated empty captures at the actual bottom.
         if (state.atBottom && stagnantScrolls >= 10) {
             console.log("Reached bottom with no new posts. Stopping.");
             break;
         }
     }
-
-    // Final capture after scrolling.
+    
     await page.evaluate(() => {
         window.scrollTo(0, document.documentElement.scrollHeight);
     });
 
-    await page.waitForTimeout(PAGE_KEYPRESS_TIMEOUT * 3);
+    const finalWaitMS = PAGE_KEYPRESS_TIMEOUT * 3;
+
+    await page.waitForTimeout(finalWaitMS);
+    totalWaitMS += finalWaitMS;
 
     html = await page.content();
 
     const finalPosts = processTumblrPage(html);
     const finalAdded = appendUniquePosts(finalPosts);
 
-    console.log(`Scrolled on ${url}\nUnique post count before consolidating: ${postData.length}`);
+    totalNewPostsAdded += finalAdded;
+
+    const finalState = await getTumblrScrollState(page);
+    maxScreenHeight = Math.max(maxScreenHeight, finalState.height);
+
+    console.log("\n========== SCRAPE SUMMARY ==========");
+    console.log(`URL: ${url}`);
+    console.log(`Total unique posts: ${seenPostKeys.size}`);
+    console.log(`New posts discovered: ${totalNewPostsAdded}`);
+    console.log(`Total explicit wait time: ${(totalWaitMS / 1000).toFixed(2)} seconds`);
+    console.log(`Final screen height: ${finalState.height}px`);
+    console.log(`Maximum screen height: ${maxScreenHeight}px`);
+    console.log("====================================\n");
 
     postData = consolidateOrRemove(postData);
 
     console.log("Post count after consolidating:", postData.length);
 
-    return { postData, page, heightInfo };
+    return {
+        postData,
+        page,
+        heightInfo,
+        metrics: {
+            totalWaitMS,
+            totalWaitSeconds: Number((totalWaitMS / 1000).toFixed(2)),
+            totalNewPostsAdded,
+            totalUniquePosts: seenPostKeys.size,
+            finalScreenHeight: finalState.height,
+            maxScreenHeight,
+            scrollcount
+        }
+    };
 }
 
 /**
