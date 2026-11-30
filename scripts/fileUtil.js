@@ -1,5 +1,6 @@
 import { RES_PATH } from '../constants.js';
 import * as fs from 'node:fs';
+import path from 'node:path';
 
 /**
  * Wrties the JSON string of content to the RES_PATH/<pathAndFileName>.json
@@ -9,12 +10,14 @@ import * as fs from 'node:fs';
  * @param {*} content - javascript data that we want to put in the file as json
  */
 function writeJson(pathAndfileName, content) {
-    let fullPath = RES_PATH + pathAndfileName + '.json'
+    let fullPath = RES_PATH + pathAndfileName + '.json';
+
     try {
-        if (!fs.existsSync(RES_PATH)){
-            fs.mkdirSync(RES_PATH);
-        }
+        // Create all directories in the path if they don't exist
+        fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+
         fs.writeFileSync(fullPath, JSON.stringify(content, null, '\t'), 'utf8');
+
         console.log(`Wrote to ${fullPath}`);
     } catch (error) {
         console.log(`Error writing to ${fullPath}`, error);
