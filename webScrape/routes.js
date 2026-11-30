@@ -15,24 +15,20 @@ function reportHtmlHeader(req, username) {
     WebScraping for user: ${username}`)
 }
 
+// TODO: ADD CONTENTSOFAR AS A SAVE FILE FOR PAGE HEIGHT
 async function webScrape(username) {
     var postData, page;
     if (contentSoFar[username] && contentSoFar[username][1]) {
         const prevPage = contentSoFar[username][0]
         const prevData = contentSoFar[username][1]
-        const prevheightInfo = contentSoFar[username][2]
-        var {postData, page, heightInfo} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, scrollNum, prevData, prevPage, prevheightInfo)
-        if (heightInfo[2] >= 3) {
-            heightInfo = [0,0,0]
-            page.close()
-            page = undefined
-        }
+        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, scrollNum, prevData, prevPage,)
     } else {
         postData = readJson(username)
-        var {postData, page, heightInfo} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, firstScroll, postData)
+        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, firstScroll, postData)
     }
-    contentSoFar[username] = [page, postData, heightInfo]
+    contentSoFar[username] = [page, postData]
     writeJson(username, postData)
+    writeJson(`metrics/${username}_new_post_metrics`, newPostMetrics)
     return contentSoFar
 }
 
