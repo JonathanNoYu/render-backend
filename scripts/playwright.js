@@ -109,13 +109,13 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
     pastHeight = initialState.height
 
     // Default scrollMax=4 allows up to 300 attempts.
-    const maxScrollSteps = Math.max(300, scrollMax * 40);
+    const maxScrollSteps = Math.max(800, scrollMax * 40);
 
     while (scrollcount < maxScrollSteps) {
         // Time spent in the randomized scroll function.
         let waitedMS = await scrollABit(page);
         scrollcount++;
-        let paddedScrollCount = String(scrollcount).padStart(String(maxScrollSteps).length, '-');
+        let paddedScrollCount = String(scrollcount).padStart(String(maxScrollSteps).length, '_');
 
         // Time spent allowing Tumblr to fetch and render.
         const renderWaitMS = PAGE_KEYPRESS_TIMEOUT * 2;
