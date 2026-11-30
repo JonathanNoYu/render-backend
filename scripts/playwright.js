@@ -47,7 +47,7 @@ async function createPage(url) {
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
         viewport: { width: randomIntFromInterval(1700, 1920), height: randomIntFromInterval(800, 1080)}
     })
-    var page = await context.newPage();
+    let page = await context.newPage();
     page.on('close', data => {
         browser.close()
     });
@@ -74,101 +74,48 @@ async function createPage(url) {
 }
 
 /**
- * Given a url returns an array of objects of tumblr posts, playwright page of the website and an array of height info 
- * about current page height, number of same height when scrolled (resets to zero on reload) and number of reloads to the page 
- * (reloads when # of same height when scrolled is >= 2)
+ * Given a url returns an array of objects of tumblr posts and playwright page of the website 
  * 
  * @param {String} url 
  * @param {Number} scrollMax 
  * @param {Array<Object>} prevData 
- * @param {Playwright page} page 
- * @param {Array<Number>[3]} heightInfo 
- * @returns {Array<Object>, Playwright page, Array<Number>[3]} {postData, page, heightInfo} 
+ * @param {Playwright page} page
+ * @returns {Array<Object>, Playwright page, Array<Number>[3]} {postData, page} 
  */
-async function webScrapePlaywright(url, scrollMax = 4, prevData, page, heightInfo) {
-    if (!page || (heightInfo && heightInfo[2] >= 3)) {
+async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
+    if (!page) {
         page = await createPage(url);
-        heightInfo = [0, 0, 0];
     }
-    var html;
-    try {
+    let html;
+    let postData
+    if (!prevData) {
         html = await page.content();
-    } catch (err) {
-        page = await createPage(url);
-        html = await page.content();
-    }
-
-    var postData = removeWordCount(prevData);
-    if (!prevData || prevData.length === 0) {
         postData = processTumblrPage(html);
+        postData = consolidateOrRemove(postData)
+    } else {
+        postData = removeWordCount(prevData);
     }
-    if (!heightInfo) heightInfo = [0, 0, 0];
-
-    const seenPostKeys = new Set();
-
-    function getPostKey(post) {
-        const link = post.links && post.links[0];
-
-        if (link) {
-            return "url:" + link.split(/[?#]/)[0].replace(/\/+$/, "");
-        }
-
-        return "fallback:" + [
-            post.title || "",
-            post.postInfo?.[0] || "",
-            post.bodys?.[0] || ""
-        ].join("|");
-    }
-
-    // Remove duplicates from previously collected data too.
-    const uniquePostData = [];
-
-    for (const post of postData || []) {
-        const key = getPostKey(post);
-
-        if (!seenPostKeys.has(key)) {
-            seenPostKeys.add(key);
-            uniquePostData.push(post);
-        }
-    }
-
-    postData = uniquePostData;
-
-    // Add only posts that have not already been collected.
-    function appendUniquePosts(posts) {
-        let addedPosts = 0;
-
-        for (const post of posts) {
-            const key = getPostKey(post);
-
-            if (!seenPostKeys.has(key)) {
-                seenPostKeys.add(key);
-                postData.push(post);
-                addedPosts++;
-            }
-        }
-
-        return addedPosts;
-    }
-
-    var stagnantScrolls = 0;
-    var scrollcount = 0;
-
+     
     // Tracking metrics
-    var totalWaitMS = 0;
-    var waitSinceLastNewPostMS = 0;
-    var totalNewPostsAdded = 0;
-    var maxScreenHeight = 0;
+    let scrollcount = 0;
+    let totalWaitMS = 0;
+    let waitSinceLastNewPostMS = 0;
+    let newPostMetrics = [];
+    let pastHeight = 0;
+    let pastSteps = 0;
+    let totalUniqueTitle = postData.length
 
     const initialState = await getTumblrScrollState(page);
-    maxScreenHeight = initialState.height;
+    pastHeight = initialState.height
 
-    // Default scrollMax=4 allows up to 800 attempts.
-    const maxScrollSteps = Math.max(800, scrollMax * 40);
+    // Default scrollMax=4 allows up to 300 attempts.
+    const maxScrollSteps = Math.max(300, scrollMax * 40);
 
     while (scrollcount < maxScrollSteps) {
         // Time spent in the randomized scroll function.
-        var waitedMS = await scrollABit(page);
+        let waitedMS = await scrollABit(page);
+        scrollcount++;
+        let paddedScrollCount = String(scrollcount).padStart(String(maxScrollSteps).length, '-');
 
         // Time spent allowing Tumblr to fetch and render.
         const renderWaitMS = PAGE_KEYPRESS_TIMEOUT * 2;
@@ -181,110 +128,79 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page, heightInf
         waitSinceLastNewPostMS += stepWaitMS;
 
         html = await page.content();
-
-        const newPosts = processTumblrPage(html);
-        const addedPosts = appendUniquePosts(newPosts);
+        let newPostData = processTumblrPage(html);
+        postData = consolidateOrRemove([...postData, ...newPostData])
+        const addedPosts = postData.length - totalUniqueTitle
 
         const state = await getTumblrScrollState(page);
 
-        if (addedPosts > 0) {
-            totalNewPostsAdded += addedPosts;
-
-            console.log(
-                `NEW POSTS FOUND: ${addedPosts}` +
-                ` | Wait since previous discovery: ${(
-                    waitSinceLastNewPostMS / 1000
-                ).toFixed(2)} seconds` +
-                ` | Total new posts: ${totalNewPostsAdded}`
-            );
-
-            // Reset the timer for the next discovery.
-            waitSinceLastNewPostMS = 0;
-            stagnantScrolls = 0;
-        } else {
-            stagnantScrolls++;
-        }
-
-        heightInfo[0] = state.height;
-        heightInfo[1] = stagnantScrolls;
-
-        // Track maximum page height reached.
-        maxScreenHeight = Math.max(maxScreenHeight, state.height);
-
-        scrollcount++;
-
         console.log(
             `Scrolled & Waited ${stepWaitMS}ms` +
-            ` | Step:${scrollcount}/${maxScrollSteps}` +
+            ` | Step:${paddedScrollCount}/${maxScrollSteps}` +
             ` | Visible articles:${state.postCount}` +
             ` | New posts:${addedPosts}` +
-            ` | Total unique posts:${seenPostKeys.size}` +
+            ` | Total unique titles:${totalUniqueTitle}` +
             ` | Total wait:${(totalWaitMS / 1000).toFixed(2)}s` +
-            ` | Screen height:${state.height}px` +
-            ` | Max height:${maxScreenHeight}px` +
-            ` | Stagnant:${stagnantScrolls}` +
-            ` | At bottom:${state.atBottom}` +
+            ` | Screen H:${state.height}px` +
             ` | ${url}`
         );
 
-        if (state.atBottom && stagnantScrolls >= 10) {
-            console.log("Reached bottom with no new posts. Stopping.");
+        if (addedPosts > 0) {
+            let waitSinceLastNewPostSec = (waitSinceLastNewPostMS/1000).toFixed(2)
+            let heightChange = state.height - pastHeight
+            let stepChange = scrollcount - pastSteps
+            newPostMetrics.push(
+                {
+                    newPosts : addedPosts,
+                    totalSecWaited : waitSinceLastNewPostSec,
+                    stepChange: stepChange,
+                    heightChange : heightChange,
+                })
+
+            // Reset the timer for the next discovery.
+            waitSinceLastNewPostMS = 0;
+            pastHeight = state.height
+            pastSteps = scrollcount
+            totalUniqueTitle = postData.length
+            console.log(
+                `NEW POSTS FOUND: ${addedPosts}` +
+                ` | Wait since previous discovery: ${waitSinceLastNewPostSec} seconds` + 
+                ` | Steps : ${stepChange}` +
+                ` | Height diff: ${heightChange}px` +
+                ` | Total unique titles:${totalUniqueTitle}` +
+                ` | Screen H:${state.height}px` +
+                ` | ${url}`
+                
+            );
+        }
+
+        if (state.atBottom) {
+            console.log(`Reached bottom with no new posts. Stopping on ${url}.`);
             break;
         }
     }
-    
-    await page.evaluate(() => {
-        window.scrollTo(0, document.documentElement.scrollHeight);
-    });
-
-    const finalWaitMS = PAGE_KEYPRESS_TIMEOUT * 3;
-
-    await page.waitForTimeout(finalWaitMS);
-    totalWaitMS += finalWaitMS;
-
-    html = await page.content();
-
-    const finalPosts = processTumblrPage(html);
-    const finalAdded = appendUniquePosts(finalPosts);
-
-    totalNewPostsAdded += finalAdded;
-
     const finalState = await getTumblrScrollState(page);
-    maxScreenHeight = Math.max(maxScreenHeight, finalState.height);
-
-    console.log("\n========== SCRAPE SUMMARY ==========");
-    console.log(`URL: ${url}`);
-    console.log(`Total unique posts: ${seenPostKeys.size}`);
-    console.log(`New posts discovered: ${totalNewPostsAdded}`);
-    console.log(`Total explicit wait time: ${(totalWaitMS / 1000).toFixed(2)} seconds`);
-    console.log(`Final screen height: ${finalState.height}px`);
-    console.log(`Maximum screen height: ${maxScreenHeight}px`);
-    console.log("====================================\n");
 
     postData = consolidateOrRemove(postData);
 
-    console.log("Post count after consolidating:", postData.length);
+    console.log("\n========== SCRAPE SUMMARY ==========");
+    console.log(`URL: ${url}`);
+    console.log(`Total unique posts: ${postData.length}`);
+    console.log(`Total explicit wait time: ${(totalWaitMS / 1000).toFixed(2)} seconds`);
+    console.log(`Final screen height: ${finalState.height}px`);
+    console.log("====================================\n");
 
     return {
         postData,
         page,
-        heightInfo,
-        metrics: {
-            totalWaitMS,
-            totalWaitSeconds: Number((totalWaitMS / 1000).toFixed(2)),
-            totalNewPostsAdded,
-            totalUniquePosts: seenPostKeys.size,
-            finalScreenHeight: finalState.height,
-            maxScreenHeight,
-            scrollcount
-        }
+        newPostMetrics
     };
 }
 
 /**
  * Gets height, rendered posts count and atBottom boolean for a tumblr page.
  * 
- * @param {*} page playwright page data. 
+ * @param {Playwright page} page playwright page data. 
  * @returns {height, postCount, atBottom} 
  *  height is the height in pixels of the page
  *  postCount is the # of rendered Posts
@@ -325,8 +241,8 @@ async function scrollABit(page) {
         });
         return step
     });
-    var randomPercent = (randomIntFromInterval(0, 10) / 10) + randomIntFromInterval(1, 3)
-    var waitMS = PAGE_KEYPRESS_TIMEOUT * randomPercent
+    let randomPercent = (randomIntFromInterval(0, 10) / 10) + randomIntFromInterval(1, 3)
+    let waitMS = PAGE_KEYPRESS_TIMEOUT * randomPercent
     await page.waitForTimeout(waitMS);
     return waitMS
 }
@@ -339,14 +255,15 @@ async function scrollABit(page) {
  * @returns Array<Object> - each object is unique and has the combined data of any post with the same title.
  */
 function consolidateOrRemove(arrOfObj) {
-    var resArr = []
+    let resArr = []
     for (const obj of arrOfObj) {
-        var notInArr = true
+        let notInArr = true
         // Check Array
         for (const resObj of resArr) {
             if (resObj["title"] === obj["title"]) {
                 // Check if a duplicate of this is not already in the loop add
-                if(!resObj["postInfo"].includes(obj["postInfo"][1])) {
+                // postInfo would be if post is reblogged or posted by someone
+                if(!resObj["postInfo"].includes(obj["postInfo"][1]) && obj["postInfo"]?.length > 0) {
                     resObj["links"] = [...resObj["links"], ...obj["links"].slice(1)]
                     resObj["dates"] = [...resObj["dates"], ...obj["dates"].slice(1)]
                     resObj["postInfo"] = [...resObj["postInfo"], ...obj["postInfo"].slice(1)]
@@ -414,7 +331,7 @@ function addWordCount(postData) {
  */
 function processTumblrPage(html) {
     const $ = cheerio.load(html);
-    var allPosts = []
+    let allPosts = []
     const allPostsOnPage = $('article.FtjPK'); // article.FtjPK r0etU
     // Check p.F2bKK to check if a post is pinned. If it is ignore it.
     const pinned = allPostsOnPage.find(".F2bKK").length
@@ -423,9 +340,9 @@ function processTumblrPage(html) {
             const post = $(articleEl).find(".Qb2zX") // all users + posts
             // const tags = $(el).find("div.mwjNz") // tags
             post.each((__i, el) => {
-                var author = "";
-                var id;
-                var users = []
+                let author = "";
+                let id;
+                let users = []
                 const postBody = []
                 const postDates = []
                 const jsDates = []
@@ -455,15 +372,15 @@ function processTumblrPage(html) {
                     }
                 })
                 dates.each((___i, datesEl) => {
-                    var dateElement = $(datesEl);
+                    let dateElement = $(datesEl);
                     if (author.includes("asked:")) {
-                        var articleDates = $(articleEl).find('.f1x2m')
+                        let articleDates = $(articleEl).find('.f1x2m')
                         articleDates.length > 0 ? dateElement = $(articleDates[0]) : "DO NOTHING"
                     }
 
                     // Tumblr may put the date in different attributes depending on
                     // the post layout or type.
-                    var dateInfo =
+                    let dateInfo =
                         dateElement.attr("datetime") ||
                         dateElement.attr("aria-label") ||
                         dateElement.attr("title") ||
@@ -476,7 +393,7 @@ function processTumblrPage(html) {
                         "$1"
                     );
 
-                    var date = new Date(Date.parse(removedOrdinals));
+                    let date = new Date(Date.parse(removedOrdinals));
 
                     if (isNaN(date.getTime())) {
                         [date, dateInfo] = weekdayToDate(removedOrdinals);
