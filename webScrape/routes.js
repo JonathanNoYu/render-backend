@@ -1,5 +1,5 @@
 import webScrapePlaywright from "../scripts/playwright.js";
-import { readJson, writeJson } from "../scripts/fileUtil.js";
+import { readJson, readMetricsJson, writeJson, writeMetricJson } from "../scripts/fileUtil.js";
 import { BASE_URL_TUMBLR } from "../constants.js";
 
 /**
@@ -23,6 +23,15 @@ function reportHtmlHeader(req, username) {
     WebScraping for user: ${username}`)
 }
 
+function trackMetrics(username, postMetrics) {
+    const pastMetrics = readMetricsJson(`${username}_metrics`);
+    if (pastMetrics) {
+        writeMetricJson(`${username}_metrics`, [...postMessage, ...pastMetrics])
+    } else {
+        writeMetricJson(`${username}_metrics`, postMetrics)
+    }
+}
+
 // TODO: ADD CONTENTSOFAR AS A SAVE FILE FOR PAGE HEIGHT
 async function webScrape(username, maxScroll) {
     var postData, page;
@@ -38,7 +47,7 @@ async function webScrape(username, maxScroll) {
     contentSoFar[username]["data"] = postData
     contentSoFar[username]["page"] = page
     writeJson(username, postData)
-    writeJson(`metrics/${username}_new_post_metrics`, newPostMetrics)
+    trackMetrics(username, newPostMetrics)
     return contentSoFar
 }
 
