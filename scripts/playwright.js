@@ -130,16 +130,16 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
         );
 
         if (addedPosts > 0) {
-            let waitSinceLastNewPostSec = (waitSinceLastNewPostMS/1000).toFixed(2)
             let heightChange = state.viewHeight - pastHeight
             let stepChange = scrollcount - pastSteps
+            let waitSincePrevSecondsString = msToSec(waitSinceLastNewPostMS)
             newPostMetrics.unshift(
                 {
                     newPosts : addedPosts,
-                    totalSecWaited : msToSec(waitSinceLastNewPostSec),
+                    totalSecWaited : waitSincePrevSecondsString,
                     stepChange: stepChange,
                     heightChange : heightChange,
-                    timeStamp: new Date(Date.now).toLocaleString()
+                    timeStamp: new Date(Date.now()).toLocaleString()
                 })
 
             // Reset the timer for the next discovery.
@@ -149,7 +149,7 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
             totalUniqueTitle = postData.length
             console.log(
                 `NEW POSTS FOUND: ${addedPosts}` +
-                ` | Since prev: ${waitSinceLastNewPostSec}s` + 
+                ` | Since prev: ${waitSincePrevSecondsString}s` + 
                 ` | Steps: ${stepChange}` +
                 ` | Total Unique Titles:${totalUniqueTitle}` +
                 ` | Height diff: ${heightChange}px` +

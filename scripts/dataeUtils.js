@@ -86,7 +86,9 @@ export function compareDates(aDate, bDate) {
  * @returns String of seconds with 2 sig figs after the decimal.
  */
 export function msToSec(ms) {
-    return (ms / 1000).toFixed(2)
+    const s = String(Math.floor((ms % 60000) / 1000));
+    const millis = `${(ms % 1000).toFixed(2) / 100}`; // keeps 1 sig fig
+    return `${s}.${millis}`
 }
 
 /**
