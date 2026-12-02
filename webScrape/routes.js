@@ -1,6 +1,6 @@
 import webScrapePlaywright from "../scripts/playwright.js";
 import { readJson, writeJson } from "../scripts/fileUtil.js";
-import { BASE_URL_TUMBLR, MAX_SCROLL_DEFAULT } from "../constants.js";
+import { BASE_URL_TUMBLR } from "../constants.js";
 
 /**
  * Structure of ContentSoFar
@@ -29,12 +29,14 @@ async function webScrape(username, maxScroll) {
     if (contentSoFar[username] && contentSoFar[username]["data"]) {
         const prevPage = contentSoFar[username]["page"]
         const prevData = contentSoFar[username]["data"]
-        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, maxScroll ? maxScroll: MAX_SCROLL_DEFAULT, prevData, prevPage)
+        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, maxScroll, prevData, prevPage)
     } else {
         postData = readJson(username)
-        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, maxScroll ? maxScroll: MAX_SCROLL_DEFAULT, postData)
+        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, maxScroll, postData)
+        contentSoFar[username] = {} 
     }
-    contentSoFar[username] = [page, postData]
+    contentSoFar[username]["data"] = postData
+    contentSoFar[username]["page"] = page
     writeJson(username, postData)
     writeJson(`metrics/${username}_new_post_metrics`, newPostMetrics)
     return contentSoFar
