@@ -1,6 +1,6 @@
 import webScrapePlaywright from "../scripts/playwright.js";
 import { readJson, writeJson } from "../scripts/fileUtil.js";
-import { BASE_URL_TUMBLR } from "../constants.js";
+import { BASE_URL_TUMBLR, MAX_SCROLL_DEFAULT } from "../constants.js";
 
 /**
  * Structure of ContentSoFar
@@ -12,7 +12,6 @@ import { BASE_URL_TUMBLR } from "../constants.js";
  * }
  */
 const contentSoFar = {}
-const scrollNum = 4
 var firstScroll = 4
 if (process.env.NODE_ENV && process.env.NODE_ENV === 'production') firstScroll = 2
 
@@ -25,15 +24,15 @@ function reportHtmlHeader(req, username) {
 }
 
 // TODO: ADD CONTENTSOFAR AS A SAVE FILE FOR PAGE HEIGHT
-async function webScrape(username) {
+async function webScrape(username, maxScroll) {
     var postData, page;
     if (contentSoFar[username] && contentSoFar[username]["data"]) {
         const prevPage = contentSoFar[username]["page"]
         const prevData = contentSoFar[username]["data"]
-        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, scrollNum, prevData, prevPage,)
+        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, maxScroll ? maxScroll: MAX_SCROLL_DEFAULT, prevData, prevPage)
     } else {
         postData = readJson(username)
-        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, firstScroll, postData)
+        var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, maxScroll ? maxScroll: MAX_SCROLL_DEFAULT, postData)
     }
     contentSoFar[username] = [page, postData]
     writeJson(username, postData)
@@ -44,15 +43,17 @@ async function webScrape(username) {
 function webScarpeRoutes(app) {
     const webScrapeByTubmlrUser = async (req, res) => {
         const username = req.params.tumblrUsername
+        const maxScrolls = req.params.maxScrolls
         reportHtmlHeader(req, username)
-        await webScrape(username)
+        await webScrape(username, maxScrolls)
         res.json(contentSoFar[username]["data"]);
     };
 
     const webScrapTumblrSlim = async (req, res) => {
         const username = req.params.tumblrUsername
+        const maxScrolls = req.params.maxScrolls
         reportHtmlHeader(req, username)
-        await webScrape(username)
+        await webScrape(username, maxScrolls)
         let postData = contentSoFar[username]["data"]
         let data = []
         for (let post of postData) {
@@ -69,6 +70,8 @@ function webScarpeRoutes(app) {
         writeJson(`${username}_slim`, data)
         res.json(data);
     }
+    app.get("/api/webScrape/tumblr/:maxScrolls/:tumblrUsername", webScrapeByTubmlrUser);
     app.get("/api/webScrape/tumblr/:tumblrUsername", webScrapeByTubmlrUser);
-    app.get("/api/:tumblrUsername", webScrapTumblrSlim);
+    app.get("/api/:maxScrolls/:tumblrUsername", webScrapTumblrSlim); // WILL HAVE TO CHANGE IN PROD add ".webScrape/tumblr/:maxScrolls/:tumblrUsername"
+    app.get("/api/:tumblrUsername", webScrapTumblrSlim); // WILL HAVE TO CHANGE IN PROD add ".webScrape/tumblr/:tumblrUsername"
 } export default webScarpeRoutes
