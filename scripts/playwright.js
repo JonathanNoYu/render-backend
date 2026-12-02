@@ -1,7 +1,7 @@
 import { BASE_URL_TUMBLR, TUMBLR_DATE_CLASS_NAME } from "../constants.js";
 import { chromium } from "playwright";
 import * as cheerio from 'cheerio';
-import { PAGE_KEYPRESS_TIMEOUT } from "../constants.js";
+import { PAGE_CONTENT_TIMEOUT_MS } from "../constants.js";
 import { weekdayToDate, checkYearOrAddYear, compareDates } from "./dataeUtils.js";
 
 /**
@@ -117,15 +117,8 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
         scrollcount++;
         let paddedScrollCount = String(scrollcount).padStart(String(maxScrollSteps).length, '_');
 
-        // Time spent allowing Tumblr to fetch and render.
-        const renderWaitMS = PAGE_KEYPRESS_TIMEOUT * 2;
-        await page.waitForTimeout(renderWaitMS);
-
-        // Accumulate all explicit waits.
-        const stepWaitMS = waitedMS + renderWaitMS;
-
-        totalWaitMS += stepWaitMS;
-        waitSinceLastNewPostMS += stepWaitMS;
+        totalWaitMS += waitedMS;
+        waitSinceLastNewPostMS += waitedMS;
 
         html = await page.content();
         let newPostData = processTumblrPage(html);
@@ -135,7 +128,7 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
         const state = await getTumblrScrollState(page);
 
         console.log(
-            `Scrolled & Waited ${stepWaitMS}ms` +
+            `Scrolled & Waited ${waitedMS}ms` +
             ` | Step:${paddedScrollCount}/${maxScrollSteps}` +
             ` | Visible articles:${state.postCount}` +
             ` | New posts:${addedPosts}` +
@@ -164,11 +157,11 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
             totalUniqueTitle = postData.length
             console.log(
                 `NEW POSTS FOUND: ${addedPosts}` +
-                ` | Wait since previous discovery: ${waitSinceLastNewPostSec} seconds` + 
-                ` | Steps : ${stepChange}` +
+                ` | Wait since prev: ${waitSinceLastNewPostSec}s` + 
+                ` | Steps: ${stepChange}` +
                 ` | Height diff: ${heightChange}px` +
-                ` | Total unique titles:${totalUniqueTitle}` +
-                ` | Screen H:${state.height}px` +
+                ` | Total Unique Titles:${totalUniqueTitle}` +
+                ` | Height:${state.height}px` +
                 ` | ${url}`
                 
             );
@@ -225,14 +218,18 @@ async function getTumblrScrollState(page) {
 }
 
 /**
- * Given a Playwright page scrolls by using the "End" keyboard press
+ * Given a Playwright page scrolls by using window.scrollBy method.
  * 
  * @param {Playwright page} page 
  * @returns {Int} waitMS, total waited time in milliseconds
  */
 async function scrollABit(page) {
     await page.evaluate(() => {
-        const step = Math.floor((Math.random() * 200) + window.innerHeight * 0.65);
+        // From the same file...
+        function randomIntFromInterval(min, max) {
+            return Math.floor(Math.random() * (max - min + 1) + min);
+        }
+        const step = randomIntFromInterval(500, 1500);
 
         window.scrollBy({
             top: step,
@@ -241,8 +238,8 @@ async function scrollABit(page) {
         });
         return step
     });
-    let randomPercent = (randomIntFromInterval(0, 10) / 10) + randomIntFromInterval(1, 3)
-    let waitMS = PAGE_KEYPRESS_TIMEOUT * randomPercent
+    let randomPercent = 1 + (randomIntFromInterval(0, 10) / 10) // 1.0 to 2.0
+    let waitMS = PAGE_CONTENT_TIMEOUT_MS * randomPercent // 1 sec to 2 sec
     await page.waitForTimeout(waitMS);
     return waitMS
 }
