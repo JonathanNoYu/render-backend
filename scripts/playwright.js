@@ -48,7 +48,7 @@ async function createPage(url) {
         viewport: { width: randomIntFromInterval(1700, 1920), height: randomIntFromInterval(800, 1080)}
     })
     let page = await context.newPage();
-    page.on('close', data => {
+    page.on('close', _ => {
         browser.close()
     });
     await page.addStyleTag({ content: `html { scroll-behavior: initial !important; } 
@@ -105,11 +105,11 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
     let pastSteps = 0;
     let totalUniqueTitle = postData.length
 
-    const initialState = await getTumblrScrollState(page);
-    pastHeight = initialState.height
+    const initialState = await getPageState(page);
+    pastHeight = initialState.viewHeight
 
     // Default scrollMax=4 allows up to 300 attempts.
-    const maxScrollSteps = Math.max(800, scrollMax * 40);
+    const maxScrollSteps = Math.max(300, scrollMax * 40);
 
     while (scrollcount < maxScrollSteps) {
         // Time spent in the randomized scroll function.
@@ -125,7 +125,7 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
         postData = consolidateOrRemove([...postData, ...newPostData])
         const addedPosts = postData.length - totalUniqueTitle
 
-        const state = await getTumblrScrollState(page);
+        const state = await getPageState(page);
 
         console.log(
             `Scrolled & Waited ${waitedMS}ms` +
@@ -134,13 +134,14 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
             ` | New posts:${addedPosts}` +
             ` | Total unique titles:${totalUniqueTitle}` +
             ` | Total wait:${(totalWaitMS / 1000).toFixed(2)}s` +
+            ` | View H:${state.viewHeight}px` +
             ` | Screen H:${state.height}px` +
             ` | ${url}`
         );
 
         if (addedPosts > 0) {
             let waitSinceLastNewPostSec = (waitSinceLastNewPostMS/1000).toFixed(2)
-            let heightChange = state.height - pastHeight
+            let heightChange = state.viewHeight - pastHeight
             let stepChange = scrollcount - pastSteps
             newPostMetrics.push(
                 {
@@ -152,7 +153,7 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
 
             // Reset the timer for the next discovery.
             waitSinceLastNewPostMS = 0;
-            pastHeight = state.height
+            pastHeight = state.viewHeight
             pastSteps = scrollcount
             totalUniqueTitle = postData.length
             console.log(
@@ -172,7 +173,7 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
             break;
         }
     }
-    const finalState = await getTumblrScrollState(page);
+    const finalState = await getPageState(page);
 
     postData = consolidateOrRemove(postData);
 
@@ -199,7 +200,7 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
  *  postCount is the # of rendered Posts
  *  atBottom is true if the page is at the bottom
  */
-async function getTumblrScrollState(page) {
+async function getPageState(page) {
     return page.evaluate(() => {
         const root = document.getElementById("root");
 
@@ -208,9 +209,11 @@ async function getTumblrScrollState(page) {
             document.body ? document.body.scrollHeight : 0,
             root ? root.scrollHeight : 0
         );
+        const viewHeight = document.body ? document.body.scrollHeight : 0
 
         return {
             height,
+            viewHeight,
             postCount: document.querySelectorAll("article.FtjPK").length,
             atBottom: window.scrollY + window.innerHeight >= height - 4
         };
