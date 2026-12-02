@@ -77,4 +77,37 @@ export function compareDates(aDate, bDate) {
     if (a > b) return -1
     if (b > a) return 1
     return 0
- }
+}
+
+/**
+ * Turns milliseconds into Seconds with 2 sig figs after the decimal
+ * 
+ * @param {Int} ms 
+ * @returns String of seconds with 2 sig figs after the decimal.
+ */
+export function msToSec(ms) {
+    return (ms / 1000).toFixed(2)
+}
+
+/**
+ * Turns milliseconds into HH:MM:SS.MS
+ * if there is no HH or MM reduces the string to just SS.MS
+ * if there is no HH reduces string to MM:SS.MS
+ * 
+ * @param {Int} ms 
+ * @returns String of the milliseconds in hours:minutes:seconds.milliseconds
+ */
+export function msToTime(ms) {
+    const h = String(Math.floor(ms / 3600000)).padStart(2, '0');
+    const m = String(Math.floor((ms % 3600000) / 60000)).padStart(2, '0');
+    const s = String(Math.floor((ms % 60000) / 1000)).padStart(2, '0');
+    const millis = `${(ms % 1000).toFixed(2) / 100}`; // keeps 1 sig fig
+
+    if (h == "00") {
+        if (m == "00") {
+            return `${s}.${millis}`;
+        }
+        return `${m}:${s}.${millis}`;
+    }
+    return `${h}:${m}:${s}.${millis}`;
+}
