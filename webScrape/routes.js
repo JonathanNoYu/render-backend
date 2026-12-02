@@ -2,6 +2,15 @@ import webScrapePlaywright from "../scripts/playwright.js";
 import { readJson, writeJson } from "../scripts/fileUtil.js";
 import { BASE_URL_TUMBLR } from "../constants.js";
 
+/**
+ * Structure of ContentSoFar
+ * {
+ *  <user>: {
+ *              page: page,
+ *              data: data
+ *          }
+ * }
+ */
 const contentSoFar = {}
 const scrollNum = 4
 var firstScroll = 4
@@ -18,9 +27,9 @@ function reportHtmlHeader(req, username) {
 // TODO: ADD CONTENTSOFAR AS A SAVE FILE FOR PAGE HEIGHT
 async function webScrape(username) {
     var postData, page;
-    if (contentSoFar[username] && contentSoFar[username][1]) {
-        const prevPage = contentSoFar[username][0]
-        const prevData = contentSoFar[username][1]
+    if (contentSoFar[username] && contentSoFar[username]["data"]) {
+        const prevPage = contentSoFar[username]["page"]
+        const prevData = contentSoFar[username]["data"]
         var {postData, page, newPostMetrics} = await webScrapePlaywright(`${BASE_URL_TUMBLR}/${username}`, scrollNum, prevData, prevPage,)
     } else {
         postData = readJson(username)
@@ -37,14 +46,14 @@ function webScarpeRoutes(app) {
         const username = req.params.tumblrUsername
         reportHtmlHeader(req, username)
         await webScrape(username)
-        res.json(contentSoFar[username][1]);
+        res.json(contentSoFar[username]["data"]);
     };
 
     const webScrapTumblrSlim = async (req, res) => {
         const username = req.params.tumblrUsername
         reportHtmlHeader(req, username)
         await webScrape(username)
-        let postData = contentSoFar[username][1]
+        let postData = contentSoFar[username]["data"]
         let data = []
         for (let post of postData) {
             let slimPost = {}
