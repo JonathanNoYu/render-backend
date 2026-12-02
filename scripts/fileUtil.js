@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Wrties the JSON string of content to the RES_PATH/<pathAndFileName>.json
+ * Wrties the JSON string of content to the RES_PATH/<pathAndFileName>.json in synchronous (pauses thread to write).
  * Will pad/tab the JSON content in the file for easier reading
  * 
  * @param {*} pathAndfileName - path and filename we want to give the file
@@ -25,7 +25,7 @@ function writeJson(pathAndfileName, content) {
 }
 
 /**
- * Given a pathAndFileName adds the RES_PATH and .json attribute and tries to read a file.
+ * Given a pathAndFileName adds the RES_PATH and .json attribute and tries to read a file in synchronous (pauses thread to read).
  * If the file exists returns and parses the JSON in the file
  * 
  * @param {String} pathAndfileName 
