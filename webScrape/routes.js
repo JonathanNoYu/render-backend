@@ -26,7 +26,7 @@ function reportHtmlHeader(req, username) {
 function trackMetrics(username, postMetrics) {
     const pastMetrics = readMetricsJson(`${username}_metrics`);
     if (pastMetrics) {
-        writeMetricJson(`${username}_metrics`, [...postMessage, ...pastMetrics])
+        writeMetricJson(`${username}_metrics`, [...postMetrics, ...pastMetrics])
     } else {
         writeMetricJson(`${username}_metrics`, postMetrics)
     }
