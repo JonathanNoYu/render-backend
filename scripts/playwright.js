@@ -2,7 +2,7 @@ import { BASE_URL_TUMBLR, TUMBLR_DATE_CLASS_NAME } from "../constants.js";
 import { chromium } from "playwright";
 import * as cheerio from 'cheerio';
 import { PAGE_CONTENT_TIMEOUT_MS } from "../constants.js";
-import { weekdayToDate, checkYearOrAddYear, compareDates } from "./dataeUtils.js";
+import { weekdayToDate, checkYearOrAddYear, compareDates, msToTime, msToSec } from "./dataeUtils.js";
 
 /**
  * Given a min and max number returns a random integer inclusive of the min and max numbers.
@@ -82,7 +82,7 @@ async function createPage(url) {
  * @param {Playwright page} page
  * @returns {Array<Object>, Playwright page, Array<Number>[3]} {postData, page} 
  */
-async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
+async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
     if (!page) {
         page = await createPage(url);
     }
@@ -91,31 +91,22 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
     if (!prevData) {
         html = await page.content();
         postData = processTumblrPage(html);
-        postData = consolidateOrRemove(postData)
     } else {
         postData = removeWordCount(prevData);
     }
      
     // Tracking metrics
-    let scrollcount = 0;
-    let totalWaitMS = 0;
-    let waitSinceLastNewPostMS = 0;
-    let newPostMetrics = [];
-    let pastHeight = 0;
-    let pastSteps = 0;
-    let totalUniqueTitle = postData.length
+    let scrollcount = 0, totalWaitMS = 0, waitSinceLastNewPostMS = 0, pastSteps = 0
+    let newPostMetrics = [], totalUniqueTitle = postData.length
 
     const initialState = await getPageState(page);
-    pastHeight = initialState.viewHeight
+    let pastHeight = initialState.viewHeight
 
-    // Default scrollMax=4 allows up to 300 attempts.
-    const maxScrollSteps = Math.max(300, scrollMax * 40);
-
-    while (scrollcount < maxScrollSteps) {
+    while (scrollcount < scrollMax) {
         // Time spent in the randomized scroll function.
         let waitedMS = await scrollABit(page);
         scrollcount++;
-        let paddedScrollCount = String(scrollcount).padStart(String(maxScrollSteps).length, '_');
+        let paddedScrollCount = String(scrollcount).padStart(String(scrollMax).length, '_');
 
         totalWaitMS += waitedMS;
         waitSinceLastNewPostMS += waitedMS;
@@ -128,14 +119,13 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
         const state = await getPageState(page);
 
         console.log(
-            `Scrolled & Waited ${waitedMS}ms` +
-            ` | Step:${paddedScrollCount}/${maxScrollSteps}` +
+            `Scrolled & Waited ${msToSec(waitedMS)}ms` +
+            ` | Step:${paddedScrollCount}/${scrollMax}` +
             ` | Visible articles:${state.postCount}` +
-            ` | New posts:${addedPosts}` +
             ` | Total unique titles:${totalUniqueTitle}` +
-            ` | Total wait:${(totalWaitMS / 1000).toFixed(2)}s` +
+            ` | Total wait:${msToTime(totalWaitMS)}s` +
             ` | View H:${state.viewHeight}px` +
-            ` | Screen H:${state.height}px` +
+            ` | root H:${state.height}px` +
             ` | ${url}`
         );
 
@@ -143,12 +133,13 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
             let waitSinceLastNewPostSec = (waitSinceLastNewPostMS/1000).toFixed(2)
             let heightChange = state.viewHeight - pastHeight
             let stepChange = scrollcount - pastSteps
-            newPostMetrics.push(
+            newPostMetrics.unshift(
                 {
                     newPosts : addedPosts,
-                    totalSecWaited : waitSinceLastNewPostSec,
+                    totalSecWaited : msToSec(waitSinceLastNewPostSec),
                     stepChange: stepChange,
                     heightChange : heightChange,
+                    timeStamp: new Date(Date.now).toLocaleString()
                 })
 
             // Reset the timer for the next discovery.
@@ -158,11 +149,11 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
             totalUniqueTitle = postData.length
             console.log(
                 `NEW POSTS FOUND: ${addedPosts}` +
-                ` | Wait since prev: ${waitSinceLastNewPostSec}s` + 
+                ` | Since prev: ${waitSinceLastNewPostSec}s` + 
                 ` | Steps: ${stepChange}` +
-                ` | Height diff: ${heightChange}px` +
                 ` | Total Unique Titles:${totalUniqueTitle}` +
-                ` | Height:${state.height}px` +
+                ` | Height diff: ${heightChange}px` +
+                ` | Root Height:${state.height}px` +
                 ` | ${url}`
                 
             );
@@ -180,7 +171,7 @@ async function webScrapePlaywright(url, scrollMax = 4, prevData, page) {
     console.log("\n========== SCRAPE SUMMARY ==========");
     console.log(`URL: ${url}`);
     console.log(`Total unique posts: ${postData.length}`);
-    console.log(`Total explicit wait time: ${(totalWaitMS / 1000).toFixed(2)} seconds`);
+    console.log(`Total explicit wait time: ${msToSec(totalWaitMS)} seconds`);
     console.log(`Final screen height: ${finalState.height}px`);
     console.log("====================================\n");
 
@@ -209,7 +200,7 @@ async function getPageState(page) {
             document.body ? document.body.scrollHeight : 0,
             root ? root.scrollHeight : 0
         );
-        const viewHeight = document.body ? document.body.scrollHeight : 0
+        const viewHeight = window.scrollY + window.screen.height;
 
         return {
             height,
