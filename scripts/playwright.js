@@ -380,11 +380,14 @@ function processTumblrPage(html) {
                 const posts = $(el).find(".GzjsW")
                 let links = $(el).find(".gg65T")    
                 const titleInfo = [] // [title, subtitle]
+                // IMPORTANT THIS WILL MESS WITH WORDCOUNT IF YOU INCREASE OR DECREASE USERS
                 usersInPost.each((___i, userEl) => { // username
                     const userString = $(userEl).text();
-                    const relation = $(userEl).attr("rel")
-                    if (relation == 'author') author = userString 
-                    if (userString !== "" && !userString.includes('@')) users.push(userString)
+                    if (___i === 0) { 
+                        author = userString 
+                    } else if (userString !== "" && !userString.includes('@')) {
+                        users.push(userString)
+                    } 
                 })
                 if (author === "" && users.length > 0) author = users.shift()
                 // use .IxFyd for asked: <text> or answered: <text>
