@@ -1,8 +1,9 @@
-import { BASE_URL_TUMBLR, TUMBLR_DATE_CLASS_NAME } from "../constants.js";
+import { BASE_URL_TUMBLR, PAGE_KEYPRESS_TIMEOUT_MS, TUMBLR_DATE_CLASS_NAME } from "../constants.js";
 import { chromium } from "playwright";
 import * as cheerio from 'cheerio';
 import { PAGE_CONTENT_TIMEOUT_MS } from "../constants.js";
 import { weekdayToDate, checkYearOrAddYear, compareDates, msToTime, msToSec } from "./dataeUtils.js";
+import e from "cors";
 
 /**
  * Given a min and max number returns a random integer inclusive of the min and max numbers.
@@ -96,7 +97,7 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
     }
      
     // Tracking metrics
-    let scrollcount = 0, totalWaitMS = 0, waitSinceLastNewPostMS = 0, pastSteps = 0
+    let scrollcount = 0, totalWaitMS = 0, waitSinceLastNewPostMS = 0, pastSteps = 0, bottomCount = 0
     let newPostMetrics = [], totalUniqueTitle = postData.length
 
     const initialState = await getPageState(page);
@@ -104,7 +105,7 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
 
     while (scrollcount < scrollMax) {
         // Time spent in the randomized scroll function.
-        let waitedMS = await scrollABit(page);
+        let waitedMS = await machineScroll(page);
         scrollcount++;
         let paddedScrollCount = String(scrollcount).padStart(String(scrollMax).length, '_');
 
@@ -119,7 +120,7 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
         const state = await getPageState(page);
 
         console.log(
-            `Scrolled & Waited ${msToSec(waitedMS)}ms` +
+            `Scrolled & Waited ${msToSec(waitedMS)}s` +
             ` | Step:${paddedScrollCount}/${scrollMax}` +
             ` | Visible articles:${state.postCount}` +
             ` | Total unique titles:${totalUniqueTitle}` +
@@ -160,7 +161,14 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
         }
 
         if (state.atBottom) {
+            bottomCount++;
+        } else {
+            bottomCount = 0
+        }
+
+        if (bottomCount >= 5) {
             console.log(`Reached bottom with no new posts. Stopping on ${url}.`);
+            await page.reload()
             break;
         }
     }
@@ -217,7 +225,7 @@ async function getPageState(page) {
  * @param {Playwright page} page 
  * @returns {Int} waitMS, total waited time in milliseconds
  */
-async function scrollABit(page) {
+async function humanScroll(page) {
     await page.evaluate(() => {
         // From the same file...
         function randomIntFromInterval(min, max) {
@@ -234,6 +242,33 @@ async function scrollABit(page) {
     });
     let randomPercent = 1 + (randomIntFromInterval(0, 10) / 10) // 1.0 to 2.0
     let waitMS = PAGE_CONTENT_TIMEOUT_MS * randomPercent // 1 sec to 2 sec
+    await page.waitForTimeout(waitMS);
+    return waitMS
+}
+
+/**
+ * Given a Playwright page scrolls by using window.scrollBy method.
+ * 
+ * @param {Playwright page} page 
+ * @returns {Int} waitMS, total waited time in milliseconds
+ */
+async function machineScroll(page) {
+    await page.evaluate(() => {
+        // From the same file...
+        function randomIntFromInterval(min, max) {
+            return Math.floor(Math.random() * (max - min + 1) + min);
+        }
+        const step = randomIntFromInterval(1000, 1500);
+        window.scrollTo(0, document.body.scrollHeight);
+
+        window.scrollBy({
+            top: step,
+            left: 0,
+            behavior: "instant"
+        });
+        return step
+    });
+    let waitMS = PAGE_KEYPRESS_TIMEOUT_MS
     await page.waitForTimeout(waitMS);
     return waitMS
 }
