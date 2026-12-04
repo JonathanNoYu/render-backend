@@ -373,7 +373,9 @@ function processTumblrPage(html) {
                 const postDates = []
                 const jsDates = []
                 const postLinks = []
-                let dates = $(el).find('.f1x2m')
+                // LINKS CAN ALSO BE FOUND VIA find('[aria-label]') and find the elements with rel = "bookmark"
+                // DATES CAN ALSO BE FOUND VIA find('[aria-label]') with label starting with posted or reblogged
+                let dates = $(el).find('.f1x2m') 
                 const usersInPost = $(el).find(".BSUG4")  
                 const posts = $(el).find(".GzjsW")
                 let links = $(el).find(".gg65T")    
