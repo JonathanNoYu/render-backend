@@ -373,18 +373,16 @@ function processTumblrPage(html) {
                 const postDates = []
                 const jsDates = []
                 const postLinks = []
-                const dates = $(el).find('.f1x2m')
+                let dates = $(el).find('.f1x2m')
                 const usersInPost = $(el).find(".BSUG4")  
                 const posts = $(el).find(".GzjsW")
-                const links = $(el).find(".gg65T")    
+                let links = $(el).find(".gg65T")    
                 const titleInfo = [] // [title, subtitle]
                 usersInPost.each((___i, userEl) => { // username
                     const userString = $(userEl).text();
-                    if (___i === 0) { 
-                        author = userString 
-                    } else if (userString !== "" && !userString.includes('@')) {
-                        users.push(userString)
-                    } 
+                    const relation = $(userEl).attr("rel")
+                    if (relation == 'author') author = userString 
+                    if (userString !== "" && !userString.includes('@')) users.push(userString)
                 })
                 if (author === "" && users.length > 0) author = users.shift()
                 // use .IxFyd for asked: <text> or answered: <text>
@@ -397,12 +395,12 @@ function processTumblrPage(html) {
                         postBody.push($(postEl).text())
                     }
                 })
+                if (author.includes("asked:")) {
+                    dates = $(articleEl).find('.f1x2m')
+                    links = $(articleEl).find('.mYcfU .YgsXo')
+                }
                 dates.each((___i, datesEl) => {
                     let dateElement = $(datesEl);
-                    if (author.includes("asked:")) {
-                        let articleDates = $(articleEl).find('.f1x2m')
-                        articleDates.length > 0 ? dateElement = $(articleDates[0]) : "DO NOTHING"
-                    }
 
                     // Tumblr may put the date in different attributes depending on
                     // the post layout or type.
