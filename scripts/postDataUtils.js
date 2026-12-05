@@ -53,7 +53,6 @@ export function consolidateOrRemove(arrOfObj) {
             resArr.push(obj);
         }
     }
-    resArr = addWordCount(resArr);
     return sortPostData(resArr);
 }
 /**
@@ -82,15 +81,17 @@ export function removeWordCount(postData) {
  * @param {Array<Object>} postData - array of objects that includes all the post data from a tumblr post (from processTumlbrPage)
  * @returns Array<Object> postData with word count added as an property postData["wordcount"]
  */
-function addWordCount(postData) {
+export function addWordCount(postData) {
     postData = postData.map((post, _i) => {
         const postBody = post["bodys"];
         const users = post["users"];
         const newUsers = post["wordcount"];
-        if (postBody.length < users.length) return post;
+        if (postBody.length != users.length) return post;
         users.map((u, __i) => {
-            let bodyCount = postBody[__i].split(" ").filter(word => word !== "").length;
-            newUsers[u] = newUsers[u] ? newUsers[u] + bodyCount : bodyCount;
+            let bodyCount = postBody[__i].match(/\w+(?:'\w+)*/g).filter((w) => {
+                return users.reduce((acc, user) => acc && !w.includes(user), true);
+            });
+            newUsers[u] = newUsers[u] ? newUsers[u] + bodyCount.length : bodyCount.length;
         });
         return post;
     });

@@ -1,7 +1,7 @@
 import { PAGE_KEYPRESS_TIMEOUT_MS, PAGE_CONTENT_TIMEOUT_MS } from "../constants.js";
 import { chromium } from "playwright";
 import { msToTime, msToSec } from "./dataeUtils.js";
-import { consolidateOrRemove, processTumblrPage, removeWordCount } from "./postDataUtils.js";
+import { addWordCount, consolidateOrRemove, processTumblrPage, removeWordCount } from "./postDataUtils.js";
 
 /**
  * Given a min and max number returns a random integer inclusive of the min and max numbers.
@@ -153,7 +153,7 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
     const finalState = await getPageState(page);
 
     postData = consolidateOrRemove(postData);
-
+    postData = addWordCount(postData); // Add wordcount at the very end
     console.log("\n========== SCRAPE SUMMARY ==========");
     console.log(`URL: ${url}`);
     console.log(`Total unique posts: ${postData.length}`);
