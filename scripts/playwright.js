@@ -76,7 +76,7 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
      
     // Tracking metrics
     let scrollcount = 0, totalWaitMS = 0, waitSinceLastNewPostMS = 0, pastSteps = 0, bottomCount = 0
-    let newPostMetrics = [], totalUniqueTitle = postData.length
+    let finalheight = 0,newPostMetrics = [], totalUniqueTitle = postData.length
 
     const initialState = await getPageState(page);
     let pastHeight = initialState.viewHeight
@@ -149,8 +149,8 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
             await page.reload()
             break;
         }
+        if (state.height > finalheight) finalheight = state.height
     }
-    const finalState = await getPageState(page);
 
     postData = consolidateOrRemove(postData);
     postData = addWordCount(postData); // Add wordcount at the very end
@@ -158,7 +158,7 @@ async function webScrapePlaywright(url, scrollMax = 200, prevData, page) {
     console.log(`URL: ${url}`);
     console.log(`Total unique posts: ${postData.length}`);
     console.log(`Total explicit wait time: ${msToSec(totalWaitMS)} seconds`);
-    console.log(`Final screen height: ${finalState.height}px`);
+    console.log(`Final screen height: ${finalheight}px`);
     console.log("====================================\n");
 
     return {
@@ -210,6 +210,7 @@ async function humanScroll(page) {
             return Math.floor(Math.random() * (max - min + 1) + min);
         }
         const step = randomIntFromInterval(500, 1500);
+        window.scrollTo(0, document.body.scrollHeight);
 
         window.scrollBy({
             top: step,
